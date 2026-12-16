@@ -6,7 +6,7 @@ inc/vnpay-config.php
 *.log
 
 # Cau hinh database va thong tin rieng
-inc/config.php
+
 
 # Thu vien cai dat bang Composer
 /vendor/
@@ -21,7 +21,7 @@ inc/config.php
 
 # File kiem tra ket noi database
 /test-db.php
-inc/mail.php
+
 
 # File sao luu tam
 *.bak
