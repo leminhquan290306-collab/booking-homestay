@@ -31,6 +31,7 @@ if (empty($_SESSION['csrf_token'])) {
 $stmt = $conn->prepare("
     SELECT
         r.*,
+         h.owner_id AS owner_id,
         h.name AS homestay_name,
         h.address,
         h.province,
@@ -614,7 +615,56 @@ $stmt->execute([
 
 // LẤY ID ĐƠN VỪA TẠO
 $bookingId = (int)$conn->lastInsertId();
+// =============================
+// THÔNG BÁO CHO CHỦ HOMESTAY
+// =============================
 
+$ownerId = (int)$room['owner_id'];
+$customerId = (int)$_SESSION['user_id'];
+$homestayId = (int)$room['homestay_id'];
+
+if ($paymentMethod === 'online') {
+
+    $paymentTypeText = $onlinePaymentType === 'deposit'
+        ? 'Thanh toán tiền cọc'
+        : 'Thanh toán toàn bộ';
+
+    $notificationTitle = 'Có đơn đặt phòng thanh toán online mới';
+
+    $notificationMessage = $paymentTypeText
+        . ' - Số tiền cần chuyển: '
+        . number_format($amountDueOnline, 0, ',', '.') . 'đ'
+        . '. Vui lòng vào chat với khách để gửi mã QR.';
+
+} else {
+
+    $notificationTitle = 'Có đơn đặt phòng mới';
+
+    $notificationMessage =
+        'Khách đặt phòng và chọn thanh toán tại homestay. '
+        . 'Vui lòng kiểm tra đơn đặt phòng.';
+}
+
+$stmtNotification = $conn->prepare("
+    INSERT INTO notifications (
+        user_id,
+        booking_id,
+        homestay_id,
+        sender_id,
+        title,
+        message
+    )
+    VALUES (?, ?, ?, ?, ?, ?)
+");
+
+$stmtNotification->execute([
+    $ownerId,
+    $bookingId,
+    $paymentMethod === 'online' ? $homestayId : null,
+    $paymentMethod === 'online' ? $customerId : null,
+    $notificationTitle,
+    $notificationMessage
+]);
 // =============================
 // GHI LỊCH SỬ SỬ DỤNG COUPON
 // =============================

@@ -39,7 +39,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (
         !hash_equals($_SESSION['csrf_token'], $csrfToken) ||
         $bookingId <= 0 ||
-        !in_array($action, ['confirmed', 'rejected'], true)
+        !in_array($action, ['confirmed', 'rejected', 'payment_received'], true)
     ) {
         $_SESSION['booking_message'] = [
             'type' => 'danger',
@@ -61,7 +61,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     b.room_id,
     b.check_in,
     b.check_out,
-    b.status
+b.status,
+b.payment_method,
+b.amount_due_online,
+(
+    SELECT p.status
+    FROM payments p
+    WHERE p.booking_id = b.id
+    ORDER BY p.id DESC
+    LIMIT 1
+) AS current_payment_status
             FROM bookings b
             INNER JOIN rooms r ON b.room_id = r.id
             INNER JOIN homestays h ON r.homestay_id = h.id
@@ -77,9 +86,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $booking = $stmt->fetch();
 
-        if (!$booking || $booking['status'] !== 'pending') {
-            throw new Exception('Đơn không tồn tại hoặc đã được xử lý trước đó.');
-        }
+        if (!$booking) {
+    throw new Exception('Không tìm thấy đơn đặt phòng.');
+}
+
+if ($action === 'payment_received') {
+
+    if (!in_array($booking['status'], ['pending', 'confirmed'], true)) {
+        throw new Exception('Đơn không thể xác nhận thanh toán.');
+    }
+
+    if (
+        $booking['payment_method'] !== 'online' ||
+        (float)$booking['amount_due_online'] <= 0
+    ) {
+        throw new Exception('Đơn này không sử dụng thanh toán online.');
+    }
+
+    if ($booking['current_payment_status'] === 'success') {
+        throw new Exception('Đơn này đã được xác nhận thanh toán.');
+    }
+
+} elseif ($booking['status'] !== 'pending') {
+
+    throw new Exception('Đơn không tồn tại hoặc đã được xử lý trước đó.');
+
+}
 
         // KHÓA DÒNG PHÒNG ĐỂ TRÁNH XÁC NHẬN ĐỒNG THỜI
         $stmt = $conn->prepare("
@@ -99,8 +131,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             throw new Exception('Không tìm thấy thông tin phòng.');
         }
 
-        // NẾU CHỦ HOMESTAY XÁC NHẬN ĐƠN
-        if ($action === 'confirmed') {
+// NẾU CHỦ HOMESTAY XÁC NHẬN ĐƠN HOẶC XÁC NHẬN ĐÃ NHẬN TIỀN
+if (
+    $action === 'confirmed' ||
+    ($action === 'payment_received' && $booking['status'] === 'pending')
+) {
 
             // ĐẾM CÁC ĐƠN ĐANG CHIẾM PHÒNG TRÙNG THỜI GIAN
             $stmt = $conn->prepare("
@@ -130,32 +165,127 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
         }
 
-        // CẬP NHẬT TRẠNG THÁI ĐƠN
+// =============================
+// CẬP NHẬT THANH TOÁN NẾU CHỦ ĐÃ NHẬN TIỀN
+// =============================
+
+if ($action === 'payment_received') {
+
+    // Khóa và kiểm tra giao dịch hiện có
+    $stmt = $conn->prepare("
+        SELECT id, status
+        FROM payments
+        WHERE booking_id = ?
+        ORDER BY id DESC
+        LIMIT 1
+        FOR UPDATE
+    ");
+
+    $stmt->execute([$bookingId]);
+    $payment = $stmt->fetch();
+
+    if ($payment && $payment['status'] === 'success') {
+        throw new Exception('Thanh toán đã được xác nhận trước đó.');
+    }
+
+    if ($payment) {
+
+        // Cập nhật giao dịch hiện có
         $stmt = $conn->prepare("
-            UPDATE bookings
-            SET status = :status
-            WHERE id = :booking_id
-              AND status = 'pending'
+            UPDATE payments
+            SET
+                payment_method = 'manual_qr',
+                status = 'success',
+                response_code = 'OWNER_CONFIRMED',
+                paid_at = NOW()
+            WHERE id = ?
+        ");
+
+        $stmt->execute([$payment['id']]);
+
+    } else {
+
+        // Tạo giao dịch nếu chưa có
+        $stmt = $conn->prepare("
+            INSERT INTO payments (
+                booking_id,
+                user_id,
+                payment_method,
+                amount,
+                status,
+                response_code,
+                paid_at
+            )
+            VALUES (?, ?, 'manual_qr', ?, 'success', 'OWNER_CONFIRMED', NOW())
         ");
 
         $stmt->execute([
-            'status' => $action,
-            'booking_id' => $bookingId
+            $bookingId,
+            $booking['user_id'],
+            $booking['amount_due_online']
         ]);
+    }
+
+    // Xác nhận đơn nếu đơn vẫn đang chờ
+    if ($booking['status'] === 'pending') {
+
+        $stmt = $conn->prepare("
+            UPDATE bookings
+            SET status = 'confirmed'
+            WHERE id = ?
+              AND status = 'pending'
+        ");
+
+        $stmt->execute([$bookingId]);
 
         if ($stmt->rowCount() !== 1) {
-    throw new Exception('Không thể cập nhật đơn đặt phòng.');
+            throw new Exception('Không thể xác nhận đơn đặt phòng.');
+        }
+    }
+
+} else {
+
+    // XỬ LÝ XÁC NHẬN / TỪ CHỐI ĐƠN THÔNG THƯỜNG
+    $stmt = $conn->prepare("
+        UPDATE bookings
+        SET status = :status
+        WHERE id = :booking_id
+          AND status = 'pending'
+    ");
+
+    $stmt->execute([
+        'status' => $action,
+        'booking_id' => $bookingId
+    ]);
+
+    if ($stmt->rowCount() !== 1) {
+        throw new Exception('Không thể cập nhật đơn đặt phòng.');
+    }
 }
 
 // TẠO THÔNG BÁO CHO KHÁCH HÀNG
-if ($action === 'confirmed') {
+if ($action === 'payment_received') {
+
+    $tieuDe = 'Thanh toán đã được xác nhận';
+
+    $noiDung = 'Chủ homestay đã xác nhận nhận được '
+        . 'khoản thanh toán '
+        . number_format((float)$booking['amount_due_online'], 0, ',', '.')
+        . 'đ cho đơn đặt phòng #' . $bookingId . '.';
+
+} elseif ($action === 'confirmed') {
+
     $tieuDe = 'Đơn đặt phòng đã được xác nhận';
+
     $noiDung = 'Chủ homestay đã xác nhận đơn đặt phòng #' . $bookingId .
-               '. Vui lòng kiểm tra thông tin đặt phòng của bạn.';
+        '. Vui lòng kiểm tra thông tin đặt phòng của bạn.';
+
 } else {
+
     $tieuDe = 'Đơn đặt phòng đã bị từ chối';
+
     $noiDung = 'Rất tiếc! Chủ homestay đã từ chối đơn đặt phòng #' .
-               $bookingId . '. Bạn có thể tìm phòng khác để đặt.';
+        $bookingId . '. Bạn có thể tìm phòng khác để đặt.';
 }
 
 $stmt = $conn->prepare("
@@ -177,9 +307,11 @@ $conn->commit();
 
         $_SESSION['booking_message'] = [
             'type' => 'success',
-            'text' => $action === 'confirmed'
-                ? 'Đã xác nhận đơn đặt phòng thành công!'
-                : 'Đã từ chối đơn đặt phòng.'
+            'text' => $action === 'payment_received'
+    ? 'Đã xác nhận nhận tiền và thanh toán thành công!'
+    : ($action === 'confirmed'
+        ? 'Đã xác nhận đơn đặt phòng thành công!'
+        : 'Đã từ chối đơn đặt phòng.')
         ];
 
     } catch (Exception $e) {
@@ -393,49 +525,102 @@ require_once __DIR__ . '/../inc/header.php';
 
                             </div>
 
-                            <?php if ($booking['status'] === 'pending'): ?>
+                <?php if ($booking['status'] === 'pending'): ?>
 
-                                <hr>
+            <hr>
 
-                                <div class="d-flex gap-2">
+             <div class="d-flex gap-2 flex-wrap">
 
-                                    <form method="POST">
-                                        <input type="hidden" name="csrf_token"
-                                               value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+            <?php if ($booking['payment_method'] === 'online'): ?>
 
-                                        <input type="hidden" name="booking_id"
-                                               value="<?= (int) $booking['id'] ?>">
+                <?php if (($booking['payment_status'] ?? '') !== 'success'): ?>
 
-                                        <input type="hidden" name="action"
-                                               value="confirmed">
+                <form method="POST">
+                    <input type="hidden" name="csrf_token"
+                           value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
 
-                                        <button type="submit"
-                                                class="btn btn-success btn-sm"
-                                                onclick="return confirm('Xác nhận đơn đặt phòng này?')">
-                                            Xác nhận đơn
-                                        </button>
-                                    </form>
+                    <input type="hidden" name="booking_id"
+                           value="<?= (int)$booking['id'] ?>">
 
-                                    <form method="POST">
-                                        <input type="hidden" name="csrf_token"
-                                               value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+                    <input type="hidden" name="action"
+                           value="payment_received">
 
-                                        <input type="hidden" name="booking_id"
-                                               value="<?= (int) $booking['id'] ?>">
+                    <button type="submit"
+                            class="btn btn-success btn-sm"
+                            onclick="return confirm('Bạn đã kiểm tra tài khoản và nhận được tiền?')">
+                        Xác nhận đã nhận thanh toán
+                    </button>
+                </form>
 
-                                        <input type="hidden" name="action"
-                                               value="rejected">
+            <?php endif; ?>
 
-                                        <button type="submit"
-                                                class="btn btn-outline-danger btn-sm"
-                                                onclick="return confirm('Bạn có chắc muốn từ chối đơn này?')">
-                                            Từ chối
-                                        </button>
-                                    </form>
+        <?php else: ?>
 
-                                </div>
+            <form method="POST">
+                <input type="hidden" name="csrf_token"
+                       value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
 
-                            <?php endif; ?>
+                <input type="hidden" name="booking_id"
+                       value="<?= (int)$booking['id'] ?>">
+
+                <input type="hidden" name="action"
+                       value="confirmed">
+
+                <button type="submit"
+                        class="btn btn-success btn-sm"
+                        onclick="return confirm('Xác nhận đơn đặt phòng này?')">
+                    Xác nhận đơn
+                </button>
+            </form>
+
+        <?php endif; ?>
+
+        <form method="POST">
+            <input type="hidden" name="csrf_token"
+                   value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+
+            <input type="hidden" name="booking_id"
+                   value="<?= (int)$booking['id'] ?>">
+
+            <input type="hidden" name="action"
+                   value="rejected">
+
+            <button type="submit"
+                    class="btn btn-outline-danger btn-sm"
+                    onclick="return confirm('Bạn có chắc muốn từ chối đơn này?')">
+                Từ chối
+            </button>
+        </form>
+
+    </div>
+
+<?php elseif (
+    $booking['status'] === 'confirmed'
+    && $booking['payment_method'] === 'online'
+    && ($booking['payment_status'] ?? '') !== 'success'
+): ?>
+
+    <hr>
+
+    <form method="POST">
+        <input type="hidden" name="csrf_token"
+               value="<?= htmlspecialchars($_SESSION['csrf_token']) ?>">
+
+        <input type="hidden" name="booking_id"
+               value="<?= (int)$booking['id'] ?>">
+
+        <input type="hidden" name="action"
+               value="payment_received">
+
+        <button type="submit"
+                class="btn btn-success btn-sm"
+                onclick="return confirm('Bạn đã kiểm tra tài khoản và nhận được tiền?')">
+            Xác nhận đã nhận thanh toán
+        </button>
+    </form>
+
+<?php endif; ?>
+
 
                         </div>
                     </div>

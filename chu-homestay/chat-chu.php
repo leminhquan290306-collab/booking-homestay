@@ -56,30 +56,20 @@ if (!$customer) {
     die('Khách hàng không tồn tại.');
 }
 
-// Kiểm tra đã có cuộc trò chuyện chưa
+// Kiểm tra khách có đặt phòng tại homestay này không
 $stmt = $conn->prepare("
     SELECT COUNT(*)
-    FROM messages
-    WHERE homestay_id = ?
-      AND (
-            (sender_id = ? AND receiver_id = ?)
-            OR
-            (sender_id = ? AND receiver_id = ?)
-      )
+    FROM bookings b
+    INNER JOIN rooms r ON b.room_id = r.id
+    WHERE b.user_id = ?
+      AND r.homestay_id = ?
 ");
 
-$stmt->execute([
-    $homestayId,
-    $ownerId,
-    $customerId,
-    $customerId,
-    $ownerId
-]);
+$stmt->execute([$customerId, $homestayId]);
 
 if ((int)$stmt->fetchColumn() <= 0) {
-    die('Cuộc trò chuyện không tồn tại.');
+    die('Khách hàng chưa có đơn đặt phòng tại homestay này.');
 }
-
 // ==============================
 // CSRF
 // ==============================
