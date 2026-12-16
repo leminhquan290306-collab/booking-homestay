@@ -1,0 +1,27 @@
+# Thông tin cấu hình bí mật
+.env
+inc/vnpay-config.php
+
+# File log
+*.log
+
+# Cau hinh database va thong tin rieng
+inc/config.php
+
+# Thu vien cai dat bang Composer
+/vendor/
+
+# Anh rieng tu cua nguoi dung
+/uploads/chat/
+/uploads/avatars/
+
+# File macOS
+.DS_Store
+**/.DS_Store
+
+# File kiem tra ket noi database
+/test-db.php
+inc/mail.php
+
+# File sao luu tam
+*.bak
