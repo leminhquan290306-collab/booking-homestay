@@ -68,7 +68,9 @@ if (($latitude === '') !== ($longitude === '')) {
 }
 
     // Kiểm tra ảnh tải lên
-    $imageUrl = null;
+   $imageUrl = null;
+$imageData = null;
+$imageMime = null;
 
     if (
         isset($_FILES['image']) &&
@@ -97,41 +99,34 @@ if (($latitude === '') !== ($longitude === '')) {
     }
 
     if (!$errors) {
-        $uploadDir = __DIR__ . '/../uploads/homestays/';
+    try {
+        $conn->beginTransaction();
 
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
+        if (
+            isset($_FILES['image']) &&
+            $_FILES['image']['error'] === UPLOAD_ERR_OK
+        ) {
+            $imageData = file_get_contents($tmpFile);
 
-        try {
-            $conn->beginTransaction();
-
-            if (
-                isset($_FILES['image']) &&
-                $_FILES['image']['error'] === UPLOAD_ERR_OK
-            ) {
-                $extension = $allowedTypes[$mimeType];
-                $fileName = bin2hex(random_bytes(16)) . '.' . $extension;
-
-                if (!move_uploaded_file($tmpFile, $uploadDir . $fileName)) {
-                    throw new Exception('Không thể lưu ảnh lên máy chủ.');
-                }
-
-                $imageUrl = 'uploads/homestays/' . $fileName;
+            if ($imageData === false) {
+                throw new Exception('Không thể đọc dữ liệu ảnh.');
             }
+
+            $imageMime = $mimeType;
+        }
 
             $stmt = $conn->prepare("
 INSERT INTO homestays
     (
         owner_id, name, description, address,
         province, district, latitude, longitude,
-        status, image_url
+        status, image_url, image_data, image_mime
     )
     VALUES
     (
         :owner_id, :name, :description, :address,
         :province, :district, :latitude, :longitude,
-        'pending', :image_url
+        'pending', :image_url, :image_data, :image_mime
     )
 ");
 
@@ -146,7 +141,9 @@ $stmt->execute([
     'latitude' => $latitude !== '' ? (float)$latitude : null,
     'longitude' => $longitude !== '' ? (float)$longitude : null,
 
-    'image_url' => $imageUrl
+    'image_url' => $imageUrl,
+'image_data' => $imageData,
+'image_mime' => $imageMime
 ]);
 
 
@@ -159,11 +156,6 @@ $stmt->execute([
             if ($conn->inTransaction()) {
                 $conn->rollBack();
             }
-
-            if ($imageUrl && file_exists(__DIR__ . '/../' . $imageUrl)) {
-                unlink(__DIR__ . '/../' . $imageUrl);
-            }
-
             $errors[] = 'Không thể thêm homestay: ' . $e->getMessage();
         }
     }

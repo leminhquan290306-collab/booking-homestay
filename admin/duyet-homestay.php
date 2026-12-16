@@ -100,18 +100,26 @@ $homestays = $stmt->fetchAll();
 
                     <div class="card shadow-sm h-100">
 
-                        <?php if (!empty($h['image_url'])): ?>
-                            <img
-                                src="../<?= htmlspecialchars($h['image_url']) ?>"
-                                class="card-img-top"
-                                style="height: 220px; object-fit: cover;"
-                                alt="Ảnh Homestay">
-                        <?php else: ?>
-                            <div class="bg-secondary-subtle d-flex justify-content-center align-items-center"
-                                 style="height: 180px;">
-                                Chưa có ảnh
-                            </div>
-                        <?php endif; ?>
+                        <?php if (!empty($h['image_data'])): ?>
+    <img
+        src="../homestay-image.php?id=<?= (int) $h['id'] ?>"
+        class="card-img-top"
+        style="height: 220px; object-fit: cover;"
+        alt="Ảnh Homestay">
+
+<?php elseif (!empty($h['image_url'])): ?>
+    <img
+        src="../<?= htmlspecialchars($h['image_url']) ?>"
+        class="card-img-top"
+        style="height: 220px; object-fit: cover;"
+        alt="Ảnh Homestay">
+
+<?php else: ?>
+    <div class="bg-secondary-subtle d-flex justify-content-center align-items-center"
+         style="height: 180px;">
+        Chưa có ảnh
+    </div>
+<?php endif; ?>
 
                         <div class="card-body">
 

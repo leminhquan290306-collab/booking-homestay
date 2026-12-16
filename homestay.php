@@ -36,12 +36,26 @@ $stmt = $conn->prepare("
     SELECT
         r.*,
         (
+            SELECT ri.id
+            FROM room_images ri
+            WHERE ri.room_id = r.id
+            ORDER BY ri.id ASC
+            LIMIT 1
+        ) AS room_image_id,
+        (
             SELECT ri.image_url
             FROM room_images ri
             WHERE ri.room_id = r.id
             ORDER BY ri.id ASC
             LIMIT 1
-        ) AS room_image
+        ) AS room_image,
+        (
+            SELECT ri.image_data IS NOT NULL
+            FROM room_images ri
+            WHERE ri.room_id = r.id
+            ORDER BY ri.id ASC
+            LIMIT 1
+        ) AS has_room_image_data
     FROM rooms r
     WHERE r.homestay_id = ?
       AND r.status = 'available'
@@ -66,7 +80,14 @@ require_once __DIR__ . '/inc/header.php';
 
         <div class="col-lg-6">
 
-            <?php if (!empty($homestay['image_url'])): ?>
+            <?php if (!empty($homestay['image_data'])): ?>
+    <img
+        src="homestay-image.php?id=<?= (int) $homestay['id'] ?>"
+        alt="<?= htmlspecialchars($homestay['name']) ?>"
+        class="img-fluid w-100 rounded-4 shadow-sm"
+        style="height:350px;object-fit:cover;"
+    >
+<?php elseif (!empty($homestay['image_url'])): ?>
 
                 <img
                     src="<?= htmlspecialchars($homestay['image_url']) ?>"
@@ -145,25 +166,43 @@ require_once __DIR__ . '/inc/header.php';
 
                     <div class="card border-0 shadow-sm rounded-4 h-100 overflow-hidden">
 
-                        <?php if (!empty($room['room_image'])): ?>
+<?php if (!empty($room['has_room_image_data'])): ?>
 
-                            <img
-                                src="<?= htmlspecialchars($room['room_image']) ?>"
-                                class="card-img-top"
-                                alt="<?= htmlspecialchars($room['name']) ?>"
-                                style="height:220px;object-fit:cover;"
-                            >
+    <img
+        src="room-image.php?id=<?= (int) $room['room_image_id'] ?>"
+        class="card-img-top"
+        alt="<?= htmlspecialchars($room['name']) ?>"
+        style="height:220px;object-fit:cover;"
+    >
 
-                        <?php elseif (!empty($homestay['image_url'])): ?>
+<?php elseif (!empty($room['room_image'])): ?>
 
-                            <img
-                                src="<?= htmlspecialchars($homestay['image_url']) ?>"
-                                class="card-img-top"
-                                alt="<?= htmlspecialchars($homestay['name']) ?>"
-                                style="height:220px;object-fit:cover;"
-                            >
+    <img
+        src="<?= htmlspecialchars($room['room_image']) ?>"
+        class="card-img-top"
+        alt="<?= htmlspecialchars($room['name']) ?>"
+        style="height:220px;object-fit:cover;"
+    >
 
-                        <?php else: ?>
+<?php elseif (!empty($homestay['image_data'])): ?>
+
+    <img
+        src="homestay-image.php?id=<?= (int) $homestay['id'] ?>"
+        class="card-img-top"
+        alt="<?= htmlspecialchars($homestay['name']) ?>"
+        style="height:220px;object-fit:cover;"
+    >
+
+<?php elseif (!empty($homestay['image_url'])): ?>
+
+    <img
+        src="<?= htmlspecialchars($homestay['image_url']) ?>"
+        class="card-img-top"
+        alt="<?= htmlspecialchars($homestay['name']) ?>"
+        style="height:220px;object-fit:cover;"
+    >
+
+<?php else: ?>
 
                             <div class="bg-light d-flex align-items-center
                                         justify-content-center"

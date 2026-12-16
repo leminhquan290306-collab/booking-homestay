@@ -1,0 +1,2 @@
+ALTER TABLE room_images
+MODIFY COLUMN image_url VARCHAR(255) NULL;

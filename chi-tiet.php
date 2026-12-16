@@ -107,9 +107,13 @@ if ($laKhachHang) {
 
 // Lấy danh sách ảnh phòng
 $stmt = $conn->prepare("
-    SELECT image_url
+    SELECT
+        id,
+        image_url,
+        (image_data IS NOT NULL) AS has_image_data
     FROM room_images
     WHERE room_id = :room_id
+    ORDER BY id ASC
 ");
 
 $stmt->execute(['room_id' => $roomId]);
@@ -241,15 +245,30 @@ require_once __DIR__ . '/inc/header.php';
                 <?php if ($images): ?>
 
                     <?php foreach ($images as $image): ?>
-                        <div class="col-md-6">
-                            <img
-                                src="<?= htmlspecialchars($image['image_url']) ?>"
-                                alt="Ảnh phòng"
-                                class="img-fluid rounded-4 w-100"
-                                style="height:260px; object-fit:cover;"
-                            >
-                        </div>
-                    <?php endforeach; ?>
+    <div class="col-md-6">
+
+        <?php if (!empty($image['has_image_data'])): ?>
+
+            <img
+                src="room-image.php?id=<?= (int) $image['id'] ?>"
+                alt="Ảnh phòng"
+                class="img-fluid rounded-4 w-100"
+                style="height:260px; object-fit:cover;"
+            >
+
+        <?php elseif (!empty($image['image_url'])): ?>
+
+            <img
+                src="<?= htmlspecialchars($image['image_url']) ?>"
+                alt="Ảnh phòng"
+                class="img-fluid rounded-4 w-100"
+                style="height:260px; object-fit:cover;"
+            >
+
+        <?php endif; ?>
+
+    </div>
+<?php endforeach; ?>
 
                 <?php else: ?>
 

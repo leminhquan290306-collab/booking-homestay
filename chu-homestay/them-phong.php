@@ -153,26 +153,13 @@ if ($allowDepositOnline) {
             }
 
             $images[] = [
-                'tmp_name' => $tmpName,
-                'extension' => $allowed[$mime]
-            ];
+    'tmp_name' => $tmpName,
+    'extension' => $allowed[$mime],
+    'mime' => $mime
+];
         }
     }
-
-    if (!$errors) {
-        $uploadDir = __DIR__ . '/../uploads/rooms/';
-
-        if (!is_dir($uploadDir)) {
-            if (!mkdir($uploadDir, 0755, true)) {
-                $errors[] = 'Không thể tạo thư mục lưu ảnh.';
-            }
-        }
-
-        if (!$errors && !is_writable($uploadDir)) {
-            $errors[] = 'Thư mục lưu ảnh không có quyền ghi.';
-        }
-    }
-
+   // Ảnh sẽ được lưu trực tiếp vào MySQL, không cần thư mục uploads.
     if (!$errors) {
         $savedFiles = [];
 
@@ -229,28 +216,25 @@ if (!empty($selectedAmenities)) {
 
             // Thêm từng ảnh vào thư mục và database
             $stmtImage = $conn->prepare("
-                INSERT INTO room_images (room_id, image_url)
-                VALUES (:room_id, :image_url)
-            ");
+    INSERT INTO room_images
+        (room_id, image_url, image_data, image_mime)
+    VALUES
+        (:room_id, NULL, :image_data, :image_mime)
+");
 
             foreach ($images as $image) {
-                $fileName = 'room_' . $roomId . '_' . bin2hex(random_bytes(8))
-                    . '.' . $image['extension'];
+    $imageData = file_get_contents($image['tmp_name']);
 
-                $destination = $uploadDir . $fileName;
-                $imageUrl = 'uploads/rooms/' . $fileName;
+    if ($imageData === false) {
+        throw new RuntimeException('Không thể đọc dữ liệu ảnh.');
+    }
 
-                if (!move_uploaded_file($image['tmp_name'], $destination)) {
-                    throw new RuntimeException('Không thể lưu ảnh lên máy chủ.');
-                }
-
-                $savedFiles[] = $destination;
-
-                $stmtImage->execute([
-                    'room_id' => $roomId,
-                    'image_url' => $imageUrl
-                ]);
-            }
+    $stmtImage->execute([
+        'room_id' => $roomId,
+        'image_data' => $imageData,
+        'image_mime' => $image['mime']
+    ]);
+}
 
             $conn->commit();
 
@@ -261,14 +245,6 @@ if (!empty($selectedAmenities)) {
             if ($conn->inTransaction()) {
                 $conn->rollBack();
             }
-
-            // Xóa các ảnh đã tải lên nếu lưu thất bại
-            foreach ($savedFiles as $file) {
-                if (file_exists($file)) {
-                    unlink($file);
-                }
-            }
-
             $errors[] = 'Không thể thêm phòng: ' . $e->getMessage();
         }
     }
@@ -446,12 +422,19 @@ document.addEventListener('DOMContentLoaded', function () {
     const depositInput = document.getElementById('deposit_amount');
 
     function updateDepositField() {
-        depositGroup.style.display = depositCheckbox.checked ? 'block' : 'none';
-        depositInput.required = depositCheckbox.checked;
-    }
+    const isDepositEnabled = depositCheckbox.checked;
 
-    depositCheckbox.addEventListener('change', updateDepositField);
-    updateDepositField();
+    depositGroup.style.display = isDepositEnabled ? 'block' : 'none';
+    depositInput.required = isDepositEnabled;
+    depositInput.disabled = !isDepositEnabled;
+
+    if (!isDepositEnabled) {
+        depositInput.value = '0';
+    }
+}
+
+depositCheckbox.addEventListener('change', updateDepositField);
+updateDepositField();
 });
 </script>
 

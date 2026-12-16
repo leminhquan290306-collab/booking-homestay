@@ -75,6 +75,7 @@ if ($loi === '') {
             h.id AS homestay_id,
             h.name AS homestay_name,
             h.image_url AS homestay_image,
+(h.image_data IS NOT NULL) AS has_homestay_image_data,
             h.address,
             h.province,
             h.district,
@@ -552,17 +553,22 @@ foreach ($homestays as $item) {
 
                         <div class="card homestay-card">
 
-                            <?php
-                            $image = !empty($item['homestay_image'])
-                                ? $item['homestay_image']
-                                : 'https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?w=700';
-                            ?>
-
-                            <!-- ẢNH CHUNG HOMESTAY -->
-                            <img
-                                src="<?= htmlspecialchars($image) ?>"
-                                alt="<?= htmlspecialchars($item['homestay_name']) ?>"
-                            >
+                           <?php if (!empty($item['has_homestay_image_data'])): ?>
+    <img
+        src="homestay-image.php?id=<?= (int) $item['homestay_id'] ?>"
+        alt="<?= htmlspecialchars($item['homestay_name']) ?>"
+    >
+<?php else: ?>
+    <?php
+    $image = !empty($item['homestay_image'])
+        ? $item['homestay_image']
+        : 'https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?w=700';
+    ?>
+    <img
+        src="<?= htmlspecialchars($image) ?>"
+        alt="<?= htmlspecialchars($item['homestay_name']) ?>"
+    >
+<?php endif; ?>
 
                             <div class="card-body">
 

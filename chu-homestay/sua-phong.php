@@ -36,7 +36,10 @@ if (!$room) {
 }
 // Lấy danh sách ảnh hiện tại của phòng
 $stmtImages = $conn->prepare("
-    SELECT id, image_url
+    SELECT
+        id,
+        image_url,
+        (image_data IS NOT NULL) AS has_image_data
     FROM room_images
     WHERE room_id = ?
     ORDER BY id ASC
@@ -75,6 +78,7 @@ $depositAmount = $room['deposit_amount'];
 $allowPayAtProperty = (int)$room['allow_pay_at_property'];
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    error_log('[SUA PHONG] Da nhan POST - room_id: ' . $roomId);
     $name = trim($_POST['name'] ?? '');
     $description = trim($_POST['description'] ?? '');
     $price = $_POST['price'] ?? '';
@@ -167,19 +171,19 @@ if (isset($_FILES['images']) && !empty($_FILES['images']['name'][0])) {
             }
 
             $newImages[] = [
-                'tmp_name' => $_FILES['images']['tmp_name'][$i],
-                'extension' => $allowedTypes[$mime]
-            ];
+    'tmp_name' => $_FILES['images']['tmp_name'][$i],
+    'extension' => $allowedTypes[$mime],
+    'mime' => $mime
+];
         }
     }
 }
 
     if (!$errors) {
-
-    $conn->beginTransaction();
-    $savedFiles = [];
+        error_log('[SUA PHONG] Bat dau luu - room_id: ' . $roomId);
 
     try {
+        $conn->beginTransaction();
         // Cập nhật thông tin phòng
 $stmt = $conn->prepare("
     UPDATE rooms
@@ -231,90 +235,61 @@ $stmt->execute([
             }
         }
 
-        // Chỉ thay ảnh nếu chủ phòng có chọn ảnh mới
-        if (!empty($newImages)) {
 
-            $uploadDir = __DIR__ . '/../uploads/rooms/';
+// Chỉ thay ảnh nếu chủ phòng có chọn ảnh mới
+if (!empty($newImages)) {
 
-            if (!is_dir($uploadDir)) {
-                mkdir($uploadDir, 0755, true);
-            }
+    // Xóa danh sách ảnh cũ trong database
+    $stmtDelete = $conn->prepare("
+        DELETE FROM room_images
+        WHERE room_id = ?
+    ");
+    $stmtDelete->execute([$roomId]);
 
-            // Lưu ảnh mới vào thư mục
-            foreach ($newImages as $image) {
+    // Thêm ảnh mới trực tiếp vào MySQL
+    $stmtInsert = $conn->prepare("
+        INSERT INTO room_images
+            (room_id, image_url, image_data, image_mime)
+        VALUES
+            (?, NULL, ?, ?)
+    ");
 
-                $fileName = 'room_' . $roomId . '_'
-                    . bin2hex(random_bytes(8))
-                    . '.' . $image['extension'];
+    foreach ($newImages as $image) {
+        $imageData = file_get_contents($image['tmp_name']);
 
-                $filePath = $uploadDir . $fileName;
-
-                if (!move_uploaded_file($image['tmp_name'], $filePath)) {
-                    throw new Exception('Không thể lưu ảnh mới.');
-                }
-
-                $savedFiles[] = $filePath;
-            }
-
-            // Xóa danh sách ảnh cũ trong database
-            $stmtDelete = $conn->prepare("
-                DELETE FROM room_images
-                WHERE room_id = ?
-            ");
-            $stmtDelete->execute([$roomId]);
-
-            // Thêm ảnh mới vào database
-            $stmtInsert = $conn->prepare("
-                INSERT INTO room_images (room_id, image_url)
-                VALUES (?, ?)
-            ");
-
-            foreach ($savedFiles as $filePath) {
-                $imageUrl = 'uploads/rooms/' . basename($filePath);
-
-                $stmtInsert->execute([
-                    $roomId,
-                    $imageUrl
-                ]);
-            }
+        if ($imageData === false) {
+            throw new Exception('Không thể đọc dữ liệu ảnh mới.');
         }
+
+        $stmtInsert->execute([
+            $roomId,
+            $imageData,
+            $image['mime']
+        ]);
+    }
+}
 
         // Hoàn tất cập nhật
         $conn->commit();
-
-        // Sau khi database thành công mới xóa file ảnh cũ
-        if (!empty($newImages)) {
-            foreach ($roomImages as $oldImage) {
-
-                $oldPath = __DIR__ . '/../' . $oldImage['image_url'];
-
-                if (is_file($oldPath)) {
-                    unlink($oldPath);
-                }
-            }
-
-        }
-
         header('Location: quan-ly-phong.php?homestay_id='
             . $room['homestay_id']);
         exit;
 
     } catch (Throwable $e) {
 
-        if ($conn->inTransaction()) {
-            $conn->rollBack();
-        }
+    error_log(
+        '[SUA PHONG] ' . $e->getMessage()
+        . ' | File: ' . $e->getFile()
+        . ' | Line: ' . $e->getLine()
+    );
 
-        // Xóa các file ảnh mới nếu lưu thất bại
-        foreach ($savedFiles as $filePath) {
-            if (is_file($filePath)) {
-                unlink($filePath);
-            }
-        }
-
-        $errors[] = 'Lỗi khi cập nhật phòng hoặc ảnh: '
-            . $e->getMessage();
+    if ($conn->inTransaction()) {
+        $conn->rollBack();
     }
+
+    $errors[] = 'Lỗi khi cập nhật phòng hoặc ảnh: '
+        . $e->getMessage();
+}
 }
 }
 
@@ -407,10 +382,17 @@ require_once __DIR__ . '/../inc/header.php';
         <div class="d-flex flex-wrap gap-3">
             <?php foreach ($roomImages as $image): ?>
                 <div class="border rounded p-2">
-                    <img src="../<?= htmlspecialchars($image['image_url']) ?>"
-                         alt="Ảnh phòng"
-                         style="width: 150px; height: 120px; object-fit: cover;"
-                         class="rounded">
+                    <?php if (!empty($image['has_image_data'])): ?>
+    <img src="../room-image.php?id=<?= (int) $image['id'] ?>"
+         alt="Ảnh phòng"
+         style="width: 150px; height: 120px; object-fit: cover;"
+         class="rounded">
+<?php elseif (!empty($image['image_url'])): ?>
+    <img src="../<?= htmlspecialchars($image['image_url']) ?>"
+         alt="Ảnh phòng"
+         style="width: 150px; height: 120px; object-fit: cover;"
+         class="rounded">
+<?php endif; ?>
                 </div>
             <?php endforeach; ?>
         </div>
@@ -559,12 +541,19 @@ document.addEventListener('DOMContentLoaded', function () {
     const depositInput = document.getElementById('deposit_amount');
 
     function updateDepositField() {
-        depositGroup.style.display = depositCheckbox.checked ? 'block' : 'none';
-        depositInput.required = depositCheckbox.checked;
-    }
+    const isDepositEnabled = depositCheckbox.checked;
 
-    depositCheckbox.addEventListener('change', updateDepositField);
-    updateDepositField();
+    depositGroup.style.display = isDepositEnabled ? 'block' : 'none';
+    depositInput.required = isDepositEnabled;
+    depositInput.disabled = !isDepositEnabled;
+
+    if (!isDepositEnabled) {
+        depositInput.value = '0';
+    }
+}
+
+depositCheckbox.addEventListener('change', updateDepositField);
+updateDepositField();
 });
 </script>
 

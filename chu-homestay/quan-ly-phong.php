@@ -66,10 +66,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['delete_room'])) {
                 try {
                     // Lấy danh sách ảnh trước khi xóa
                     $stmt = $conn->prepare("
-                        SELECT image_url
-                        FROM room_images
-                        WHERE room_id = :room_id
-                    ");
+    SELECT image_url
+    FROM room_images
+    WHERE room_id = :room_id
+      AND image_url IS NOT NULL
+");
                     $stmt->execute(['room_id' => $roomId]);
                     $images = $stmt->fetchAll();
 
@@ -166,7 +167,22 @@ if ($homestayId > 0) {
     ");
 
     $stmt->execute(['homestay_id' => $homestayId]);
-    $rooms = $stmt->fetchAll();
+$rooms = $stmt->fetchAll();
+
+// Lấy ảnh đầu tiên của từng phòng
+$stmtRoomImage = $conn->prepare("
+    SELECT id, image_url, (image_data IS NOT NULL) AS has_image_data
+    FROM room_images
+    WHERE room_id = ?
+    ORDER BY id ASC
+    LIMIT 1
+");
+
+foreach ($rooms as &$room) {
+    $stmtRoomImage->execute([(int) $room['id']]);
+    $room['cover_image'] = $stmtRoomImage->fetch(PDO::FETCH_ASSOC) ?: null;
+}
+unset($room);
 }
 
 $rootPrefix = '../';
@@ -247,6 +263,27 @@ require_once __DIR__ . '/../inc/header.php';
                     <div class="col-md-6 col-lg-4">
                         <div class="card h-100 shadow-sm border-0">
                             <div class="card-body">
+
+    <?php if (!empty($room['cover_image']['has_image_data'])): ?>
+        <img
+            src="../room-image.php?id=<?= (int) $room['cover_image']['id'] ?>"
+            alt="Ảnh phòng"
+            class="img-fluid rounded mb-3"
+            style="width: 100%; height: 190px; object-fit: cover;"
+        >
+    <?php elseif (!empty($room['cover_image']['image_url'])): ?>
+        <img
+            src="../<?= htmlspecialchars($room['cover_image']['image_url']) ?>"
+            alt="Ảnh phòng"
+            class="img-fluid rounded mb-3"
+            style="width: 100%; height: 190px; object-fit: cover;"
+        >
+    <?php else: ?>
+        <div class="bg-light rounded mb-3 d-flex align-items-center justify-content-center"
+             style="height: 190px;">
+            <span class="text-muted">Chưa có ảnh phòng</span>
+        </div>
+    <?php endif; ?>
 
                                 <h5 class="fw-bold">
                                     <?= htmlspecialchars($room['name']) ?>

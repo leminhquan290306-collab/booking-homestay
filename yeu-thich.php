@@ -66,8 +66,9 @@ $stmt = $conn->prepare("
         h.province,
         h.district,
         h.image_url,
-        (
-            SELECT MIN(r.price)
+(h.image_data IS NOT NULL) AS has_image_data,
+(
+    SELECT MIN(r.price)
             FROM rooms r
             WHERE r.homestay_id = h.id
               AND r.status = 'available'
@@ -81,14 +82,32 @@ $stmt = $conn->prepare("
             LIMIT 1
         ) AS room_id,
         (
-            SELECT ri.image_url
-            FROM rooms r
-            JOIN room_images ri ON ri.room_id = r.id
-            WHERE r.homestay_id = h.id
-              AND r.status = 'available'
-            ORDER BY r.id ASC, ri.id ASC
-            LIMIT 1
-        ) AS room_image
+    SELECT ri.id
+    FROM rooms r
+    JOIN room_images ri ON ri.room_id = r.id
+    WHERE r.homestay_id = h.id
+      AND r.status = 'available'
+    ORDER BY r.id ASC, ri.id ASC
+    LIMIT 1
+) AS room_image_id,
+(
+    SELECT ri.image_url
+    FROM rooms r
+    JOIN room_images ri ON ri.room_id = r.id
+    WHERE r.homestay_id = h.id
+      AND r.status = 'available'
+    ORDER BY r.id ASC, ri.id ASC
+    LIMIT 1
+) AS room_image,
+(
+    SELECT ri.image_data IS NOT NULL
+    FROM rooms r
+    JOIN room_images ri ON ri.room_id = r.id
+    WHERE r.homestay_id = h.id
+      AND r.status = 'available'
+    ORDER BY r.id ASC, ri.id ASC
+    LIMIT 1
+) AS has_room_image_data
     FROM favorites f
     JOIN homestays h ON h.id = f.homestay_id
     WHERE f.user_id = ?
@@ -148,14 +167,18 @@ require_once __DIR__ . '/inc/header.php';
             <?php foreach ($danhSach as $item): ?>
 
                 <?php
-                $anh = !empty($item['image_url'])
-                    ? $item['image_url']
-                    : ($item['room_image'] ?? '');
-
-                $anhHienThi = $anh
-                    ? $anh
-                    : 'https://placehold.co/600x400?text=Homestay';
-                ?>
+if (!empty($item['has_image_data'])) {
+    $anhHienThi = 'homestay-image.php?id=' . (int) $item['id'];
+} elseif (!empty($item['image_url'])) {
+    $anhHienThi = $item['image_url'];
+} elseif (!empty($item['has_room_image_data'])) {
+    $anhHienThi = 'room-image.php?id=' . (int) $item['room_image_id'];
+} elseif (!empty($item['room_image'])) {
+    $anhHienThi = $item['room_image'];
+} else {
+    $anhHienThi = 'https://placehold.co/600x400?text=Homestay';
+}
+?>
 
                 <div class="col-md-6 col-lg-4">
                     <div class="card h-100 border-0 shadow-sm">

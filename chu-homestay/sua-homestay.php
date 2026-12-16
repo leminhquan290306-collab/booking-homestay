@@ -46,6 +46,8 @@ $district = $homestay['district'] ?? '';
 $latitude = $homestay['latitude'] ?? '';
 $longitude = $homestay['longitude'] ?? '';
 $imageUrl = $homestay['image_url'] ?? '';
+$imageData = $homestay['image_data'] ?? null;
+$imageMime = $homestay['image_mime'] ?? null;
 
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -137,31 +139,19 @@ if (($latitude === '') !== ($longitude === '')) {
     // Cập nhật database và ảnh
     if (!$errors) {
 
-        $uploadDir = __DIR__ . '/../uploads/homestays/';
+        try {
+    $conn->beginTransaction();
 
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
+    if ($hasNewImage) {
+        $imageData = file_get_contents($tmpFile);
+
+        if ($imageData === false) {
+            throw new Exception('Không thể đọc dữ liệu ảnh mới.');
         }
 
-        $newImagePath = null;
-
-        try {
-            $conn->beginTransaction();
-
-            // Nếu có ảnh mới thì lưu ảnh
-            if ($hasNewImage) {
-
-                $fileName = bin2hex(random_bytes(16))
-                    . '.' . $extension;
-
-                $newImagePath = $uploadDir . $fileName;
-
-                if (!move_uploaded_file($tmpFile, $newImagePath)) {
-                    throw new Exception('Không thể lưu ảnh mới.');
-                }
-
-                $imageUrl = 'uploads/homestays/' . $fileName;
-            }
+        $imageMime = $mimeType;
+        $imageUrl = null;
+    }
 
             // Cập nhật homestay
             $stmtUpdate = $conn->prepare("
@@ -173,7 +163,9 @@ if (($latitude === '') !== ($longitude === '')) {
         district = ?,
         latitude = ?,
                 longitude = ?,
-        image_url = ?,
+                image_url = ?,
+        image_data = ?,
+        image_mime = ?,
         status = 'pending'
     WHERE id = ? AND owner_id = ?
 ");
@@ -187,7 +179,9 @@ if (($latitude === '') !== ($longitude === '')) {
     $latitude !== '' ? (float)$latitude : null,
     $longitude !== '' ? (float)$longitude : null,
 
-    $imageUrl,
+        $imageUrl,
+    $imageData,
+    $imageMime,
     $homestayId,
     $ownerId
 ]);
@@ -219,12 +213,6 @@ if (($latitude === '') !== ($longitude === '')) {
             if ($conn->inTransaction()) {
                 $conn->rollBack();
             }
-
-            // Xóa ảnh mới nếu cập nhật thất bại
-            if ($newImagePath && is_file($newImagePath)) {
-                unlink($newImagePath);
-            }
-
             $errors[] = 'Không thể cập nhật homestay: '
                 . $e->getMessage();
         }
@@ -285,18 +273,25 @@ require_once __DIR__ . '/../inc/header.php';
                                 Ảnh đại diện hiện tại
                             </label>
 
-                            <?php if (!empty($homestay['image_url'])): ?>
-                                <div class="mb-2">
-                                    <img src="../<?= htmlspecialchars($homestay['image_url']) ?>"
-                                         alt="Ảnh homestay"
-                                         class="rounded"
-                                         style="width: 250px; height: 180px; object-fit: cover;">
-                                </div>
-                            <?php else: ?>
-                                <p class="text-muted">
-                                    Homestay chưa có ảnh đại diện.
-                                </p>
-                            <?php endif; ?>
+                           <?php if (!empty($homestay['image_data'])): ?>
+    <div class="mb-2">
+        <img src="../homestay-image.php?id=<?= (int) $homestay['id'] ?>"
+             alt="Ảnh homestay"
+             class="rounded"
+             style="width: 250px; height: 180px; object-fit: cover;">
+    </div>
+<?php elseif (!empty($homestay['image_url'])): ?>
+    <div class="mb-2">
+        <img src="../<?= htmlspecialchars($homestay['image_url']) ?>"
+             alt="Ảnh homestay"
+             class="rounded"
+             style="width: 250px; height: 180px; object-fit: cover;">
+    </div>
+<?php else: ?>
+    <p class="text-muted">
+        Homestay chưa có ảnh đại diện.
+    </p>
+<?php endif; ?>
                         </div>
 
                         <!-- Ảnh mới -->

@@ -86,8 +86,9 @@ $sqlHomestay = "
         h.province,
         h.district,
         h.description,
-        h.image_url,
-        u.full_name AS owner_name,
+h.image_url,
+(h.image_data IS NOT NULL) AS has_image_data,
+u.full_name AS owner_name,
 
         (SELECT COUNT(*)
          FROM rooms r
@@ -435,15 +436,23 @@ require_once __DIR__ . '/inc/header.php';
 
                         <div class="position-relative">
 
-    <?php if (!empty($home['image_url'])): ?>
+    <?php if (!empty($home['has_image_data'])): ?>
 
-        <img
-            src="<?= htmlspecialchars($home['image_url']) ?>"
-            alt="<?= htmlspecialchars($home['name']) ?>"
-            style="height:220px;width:100%;object-fit:cover;"
-        >
+    <img
+        src="homestay-image.php?id=<?= (int) $home['id'] ?>"
+        alt="<?= htmlspecialchars($home['name']) ?>"
+        style="height:220px;width:100%;object-fit:cover;"
+    >
 
-    <?php else: ?>
+<?php elseif (!empty($home['image_url'])): ?>
+
+    <img
+        src="<?= htmlspecialchars($home['image_url']) ?>"
+        alt="<?= htmlspecialchars($home['name']) ?>"
+        style="height:220px;width:100%;object-fit:cover;"
+    >
+
+<?php else: ?>
 
         <div class="bg-light d-flex align-items-center justify-content-center"
              style="height:220px;">
@@ -601,15 +610,23 @@ require_once __DIR__ . '/inc/header.php';
 
                         <div class="position-relative">
 
-    <?php if (!empty($home['image_url'])): ?>
+    <?php if (!empty($home['has_image_data'])): ?>
 
-        <img
-            src="<?= htmlspecialchars($home['image_url']) ?>"
-            alt="<?= htmlspecialchars($home['name']) ?>"
-            style="height:220px;width:100%;object-fit:cover;"
-        >
+    <img
+        src="homestay-image.php?id=<?= (int) $home['id'] ?>"
+        alt="<?= htmlspecialchars($home['name']) ?>"
+        style="height:220px;width:100%;object-fit:cover;"
+    >
 
-    <?php else: ?>
+<?php elseif (!empty($home['image_url'])): ?>
+
+    <img
+        src="<?= htmlspecialchars($home['image_url']) ?>"
+        alt="<?= htmlspecialchars($home['name']) ?>"
+        style="height:220px;width:100%;object-fit:cover;"
+    >
+
+<?php else: ?>
 
         <div class="bg-light d-flex align-items-center justify-content-center"
              style="height:220px;">

@@ -37,7 +37,8 @@ $stmt = $conn->prepare("
         h.province,
         h.district,
         h.image_url,
-        COUNT(DISTINCT r.id) AS total_rooms,
+(h.image_data IS NOT NULL) AS has_image_data,
+COUNT(DISTINCT r.id) AS total_rooms,
         MIN(r.price) AS min_price,
         COUNT(DISTINCT rv.id) AS total_reviews,
         AVG(rv.rating) AS average_rating
@@ -119,24 +120,33 @@ require_once __DIR__ . '/inc/header.php';
 
                     <div class="card border-0 shadow-sm rounded-4 h-100 overflow-hidden">
 
-                        <?php if (!empty($home['image_url'])): ?>
+                        <?php if (!empty($home['has_image_data'])): ?>
 
-                            <img
-                                src="<?= htmlspecialchars($home['image_url']) ?>"
-                                class="card-img-top"
-                                alt="<?= htmlspecialchars($home['name']) ?>"
-                                style="height:230px;object-fit:cover;"
-                            >
+    <img
+        src="homestay-image.php?id=<?= (int) $home['id'] ?>"
+        class="card-img-top"
+        alt="<?= htmlspecialchars($home['name']) ?>"
+        style="height:230px;object-fit:cover;"
+    >
 
-                        <?php else: ?>
+<?php elseif (!empty($home['image_url'])): ?>
 
-                            <div class="bg-light d-flex align-items-center
-                                        justify-content-center"
-                                 style="height:230px;">
-                                <i class="bi bi-house display-1 text-secondary"></i>
-                            </div>
+    <img
+        src="<?= htmlspecialchars($home['image_url']) ?>"
+        class="card-img-top"
+        alt="<?= htmlspecialchars($home['name']) ?>"
+        style="height:230px;object-fit:cover;"
+    >
 
-                        <?php endif; ?>
+<?php else: ?>
+
+    <div class="bg-light d-flex align-items-center
+                justify-content-center"
+         style="height:230px;">
+        <i class="bi bi-house display-1 text-secondary"></i>
+    </div>
+
+<?php endif; ?>
 
                         <div class="card-body p-4">
 

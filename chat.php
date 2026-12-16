@@ -35,7 +35,8 @@ $stmt = $conn->prepare("
         h.name,
         h.owner_id,
         h.image_url,
-        u.full_name AS owner_name
+(h.image_data IS NOT NULL) AS has_image_data,
+u.full_name AS owner_name
     FROM homestays h
     INNER JOIN users u ON h.owner_id = u.id
     WHERE h.id = ?
@@ -491,13 +492,19 @@ require_once __DIR__ . '/inc/header.php';
         <div class="card shadow-sm mb-3">
             <div class="card-body d-flex align-items-center gap-3">
 
-                <?php if (!empty($homestay['image_url'])): ?>
-                    <img
-                        src="<?= htmlspecialchars($homestay['image_url']) ?>"
-                        class="chat-homestay-image"
-                        alt="Homestay"
-                    >
-                <?php endif; ?>
+                <?php if (!empty($homestay['has_image_data'])): ?>
+    <img
+        src="homestay-image.php?id=<?= (int) $homestay['id'] ?>"
+        class="chat-homestay-image"
+        alt="Homestay"
+    >
+<?php elseif (!empty($homestay['image_url'])): ?>
+    <img
+        src="<?= htmlspecialchars($homestay['image_url']) ?>"
+        class="chat-homestay-image"
+        alt="Homestay"
+    >
+<?php endif; ?>
 
                 <div>
                     <h5 class="mb-1">

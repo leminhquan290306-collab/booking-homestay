@@ -34,12 +34,26 @@ $stmt = $conn->prepare("
     SELECT
         r.*,
         (
+            SELECT ri.id
+            FROM room_images ri
+            WHERE ri.room_id = r.id
+            ORDER BY ri.id ASC
+            LIMIT 1
+        ) AS room_image_id,
+        (
             SELECT ri.image_url
             FROM room_images ri
             WHERE ri.room_id = r.id
             ORDER BY ri.id ASC
             LIMIT 1
-        ) AS room_image
+        ) AS room_image,
+        (
+            SELECT ri.image_data IS NOT NULL
+            FROM room_images ri
+            WHERE ri.room_id = r.id
+            ORDER BY ri.id ASC
+            LIMIT 1
+        ) AS has_room_image_data
     FROM rooms r
     WHERE r.homestay_id = ?
       AND r.status = 'available'
@@ -51,9 +65,11 @@ $rooms = $stmt->fetchAll();
 
 require_once __DIR__ . '/inc/header.php';
 
-$homestayImage = !empty($homestay['image_url'])
-    ? $homestay['image_url']
-    : 'https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?w=1000';
+$homestayImage = !empty($homestay['image_data'])
+    ? 'homestay-image.php?id=' . (int) $homestay['id']
+    : (!empty($homestay['image_url'])
+        ? $homestay['image_url']
+        : 'https://images.unsplash.com/photo-1449158743715-0a90ebb6d2d8?w=1000');
 ?>
 
 <div class="container py-5">
@@ -152,26 +168,29 @@ $homestayImage = !empty($homestay['image_url'])
 
                 <?php foreach ($rooms as $room): ?>
 
-                    <?php
-                    $roomImage = !empty($room['room_image'])
-                        ? $room['room_image']
-                        : $homestayImage;
-                    ?>
+                   <?php
+if (!empty($room['has_room_image_data'])) {
+    $roomImage = 'room-image.php?id=' . (int) $room['room_image_id'];
+} elseif (!empty($room['room_image'])) {
+    $roomImage = $room['room_image'];
+} else {
+    $roomImage = $homestayImage;
+}
+?>
 
-                    <div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
+<div class="card border-0 shadow-sm rounded-4 mb-4 overflow-hidden">
 
-                        <div class="row g-0">
+    <div class="row g-0">
 
-                            <!-- ẢNH PHÒNG -->
-                            <div class="col-md-5">
+        <!-- ẢNH PHÒNG -->
+        <div class="col-md-5">
 
-                                <img
-                                    src="<?= htmlspecialchars($roomImage) ?>"
-                                    alt="<?= htmlspecialchars($room['name']) ?>"
-                                    class="w-100 h-100"
-                                    style="min-height:230px;object-fit:cover;"
-                                >
-
+            <img
+                src="<?= htmlspecialchars($roomImage) ?>"
+                alt="<?= htmlspecialchars($room['name']) ?>"
+                class="w-100 h-100"
+                style="min-height:230px;object-fit:cover;"
+            >
                             </div>
 
                             <!-- THÔNG TIN PHÒNG -->
