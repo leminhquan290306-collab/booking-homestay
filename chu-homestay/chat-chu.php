@@ -334,18 +334,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         $uploadDir = __DIR__ . '/../uploads/chat/';
 
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
+// Tạo thư mục nếu chưa tồn tại
+if (!is_dir($uploadDir)) {
+    if (!mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
+        error_log('Không thể tạo thư mục upload: ' . $uploadDir);
 
-        $destination = $uploadDir . $fileName;
+        chatChuJson([
+            'success' => false,
+            'message' => 'Máy chủ không thể tạo thư mục lưu ảnh.'
+        ]);
+    }
+}
 
-        if (!move_uploaded_file($file['tmp_name'], $destination)) {
-            chatChuJson([
-                'success' => false,
-                'message' => 'Không thể lưu ảnh lên máy chủ.'
-            ]);
-        }
+// Kiểm tra quyền ghi
+if (!is_writable($uploadDir)) {
+    error_log('Thư mục upload không có quyền ghi: ' . $uploadDir);
+
+    chatChuJson([
+        'success' => false,
+        'message' => 'Thư mục lưu ảnh không có quyền ghi.'
+    ]);
+}
+
+$destination = $uploadDir . $fileName;
+
+if (!move_uploaded_file($file['tmp_name'], $destination)) {
+    error_log(
+        'Không thể di chuyển ảnh: ' .
+        'upload_error=' . $file['error'] .
+        ', tmp=' . $file['tmp_name'] .
+        ', destination=' . $destination
+    );
+
+    chatChuJson([
+        'success' => false,
+        'message' => 'Không thể lưu ảnh lên máy chủ.'
+    ]);
+}
 
         $imagePath = 'uploads/chat/' . $fileName;
     }
