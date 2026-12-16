@@ -113,14 +113,15 @@ if (isset($_GET['action']) && $_GET['action'] === 'load') {
     // Lấy 100 tin nhắn gần nhất
     $stmt = $conn->prepare("
         SELECT
-            id,
-            sender_id,
-            receiver_id,
-            message,
-            image_path,
-            revoked_at,
-            created_at
-        FROM messages
+    id,
+    sender_id,
+    receiver_id,
+    message,
+    image_path,
+    CASE WHEN image_data IS NOT NULL THEN 1 ELSE 0 END AS has_image,
+    revoked_at,
+    created_at
+FROM messages
         WHERE homestay_id = ?
           AND (
                 (sender_id = ? AND receiver_id = ?)
@@ -169,7 +170,7 @@ if (
     $action = $_POST['action'];
 
     $stmt = $conn->prepare("
-        SELECT id, image_path, revoked_at
+        SELECT id, image_path, image_data, revoked_at
         FROM messages
         WHERE id = ?
           AND sender_id = ?
@@ -195,67 +196,60 @@ if (
     }
 
     if ($action === 'remove_image') {
-        if (empty($targetMessage['image_path'])) {
-            chatChuJson([
-                'success' => false,
-                'message' => 'Tin nhắn không có ảnh để gỡ.'
-            ]);
-        }
-
-        $imageName = basename($targetMessage['image_path']);
-        $imageFile = __DIR__ . '/../uploads/chat/' . $imageName;
-
-        $stmt = $conn->prepare("
-            UPDATE messages
-            SET image_path = NULL
-            WHERE id = ?
-              AND sender_id = ?
-              AND revoked_at IS NULL
-        ");
-
-        $stmt->execute([$messageId, $ownerId]);
-
-        if (is_file($imageFile)) {
-            unlink($imageFile);
-        }
-
+    if (
+        empty($targetMessage['image_path'])
+        && empty($targetMessage['image_data'])
+    ) {
         chatChuJson([
-            'success' => true,
-            'message' => 'Đã gỡ ảnh khỏi tin nhắn.'
+            'success' => false,
+            'message' => 'Tin nhắn không có ảnh để gỡ.'
         ]);
     }
 
-    // Thu hồi toàn bộ tin nhắn
-    $imageName = basename($targetMessage['image_path'] ?? '');
-    $imageFile = __DIR__ . '/../uploads/chat/' . $imageName;
-
     $stmt = $conn->prepare("
         UPDATE messages
-        SET message = 'Tin nhắn đã được thu hồi.',
-            image_path = NULL,
-            revoked_at = NOW()
+        SET image_path = NULL,
+            image_data = NULL,
+            image_mime = NULL
         WHERE id = ?
           AND sender_id = ?
-          AND receiver_id = ?
-          AND homestay_id = ?
           AND revoked_at IS NULL
     ");
 
-    $stmt->execute([
-        $messageId,
-        $ownerId,
-        $customerId,
-        $homestayId
-    ]);
-
-    if ($imageName !== '' && is_file($imageFile)) {
-        unlink($imageFile);
-    }
+    $stmt->execute([$messageId, $ownerId]);
 
     chatChuJson([
         'success' => true,
-        'message' => 'Đã thu hồi tin nhắn.'
+        'message' => 'Đã gỡ ảnh khỏi tin nhắn.'
     ]);
+}
+
+    // Thu hồi toàn bộ tin nhắn
+$stmt = $conn->prepare("
+    UPDATE messages
+    SET message = 'Tin nhắn đã được thu hồi.',
+        image_path = NULL,
+        image_data = NULL,
+        image_mime = NULL,
+        revoked_at = NOW()
+    WHERE id = ?
+      AND sender_id = ?
+      AND receiver_id = ?
+      AND homestay_id = ?
+      AND revoked_at IS NULL
+");
+
+$stmt->execute([
+    $messageId,
+    $ownerId,
+    $customerId,
+    $homestayId
+]);
+
+chatChuJson([
+    'success' => true,
+    'message' => 'Đã thu hồi tin nhắn.'
+]);
 }
 
 // ==============================
@@ -275,6 +269,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $message = trim($_POST['message'] ?? '');
     $imagePath = null;
+$imageData = null;
+$imageMime = null;
 
     // Kiểm tra nội dung chữ
     if (mb_strlen($message, 'UTF-8') > 2000) {
@@ -296,13 +292,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         }
 
-        // Giới hạn 5 MB
-        if ($file['size'] > 5 * 1024 * 1024) {
-            chatChuJson([
-                'success' => false,
-                'message' => 'Ảnh không được vượt quá 5 MB.'
-            ]);
-        }
+        // Giới hạn 1 MB
+        if ($file['size'] > 1 * 1024 * 1024) {
+    chatChuJson([
+        'success' => false,
+        'message' => 'Ảnh không được vượt quá 1 MB.'
+    ]);
+}
 
         if (!is_uploaded_file($file['tmp_name'])) {
             chatChuJson([
@@ -328,55 +324,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ]);
         }
 
-        // Tạo tên file ngẫu nhiên
-        $fileName = bin2hex(random_bytes(16))
-            . '.' . $allowedTypes[$mimeType];
+        // Đọc ảnh để lưu trực tiếp vào MySQL
+$imageData = file_get_contents($file['tmp_name']);
+$imageMime = $mimeType;
 
-        $uploadDir = __DIR__ . '/../uploads/chat/';
-
-// Tạo thư mục nếu chưa tồn tại
-if (!is_dir($uploadDir)) {
-    if (!mkdir($uploadDir, 0755, true) && !is_dir($uploadDir)) {
-        error_log('Không thể tạo thư mục upload: ' . $uploadDir);
-
-        chatChuJson([
-            'success' => false,
-            'message' => 'Máy chủ không thể tạo thư mục lưu ảnh.'
-        ]);
-    }
-}
-
-// Kiểm tra quyền ghi
-if (!is_writable($uploadDir)) {
-    error_log('Thư mục upload không có quyền ghi: ' . $uploadDir);
-
+if ($imageData === false || $imageData === '') {
     chatChuJson([
         'success' => false,
-        'message' => 'Thư mục lưu ảnh không có quyền ghi.'
+        'message' => 'Không thể đọc dữ liệu ảnh.'
     ]);
 }
-
-$destination = $uploadDir . $fileName;
-
-if (!move_uploaded_file($file['tmp_name'], $destination)) {
-    error_log(
-        'Không thể di chuyển ảnh: ' .
-        'upload_error=' . $file['error'] .
-        ', tmp=' . $file['tmp_name'] .
-        ', destination=' . $destination
-    );
-
-    chatChuJson([
-        'success' => false,
-        'message' => 'Không thể lưu ảnh lên máy chủ.'
-    ]);
-}
-
-        $imagePath = 'uploads/chat/' . $fileName;
     }
 
     // Phải có chữ hoặc ảnh
-    if ($message === '' && $imagePath === null) {
+    if ($message === '' && $imageData === null) {
         chatChuJson([
             'success' => false,
             'message' => 'Vui lòng nhập tin nhắn hoặc chọn ảnh.'
@@ -386,33 +347,31 @@ if (!move_uploaded_file($file['tmp_name'], $destination)) {
     // Lưu tin nhắn vào database
     try {
 
-        $stmt = $conn->prepare("
-            INSERT INTO messages (
-                sender_id,
-                receiver_id,
-                homestay_id,
-                message,
-                image_path,
-                is_read
-            )
-            VALUES (?, ?, ?, ?, ?, 0)
-        ");
+       $stmt = $conn->prepare("
+    INSERT INTO messages (
+        sender_id,
+        receiver_id,
+        homestay_id,
+        message,
+        image_path,
+        image_data,
+        image_mime,
+        is_read
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+");
 
-        $stmt->execute([
-            $ownerId,
-            $customerId,
-            $homestayId,
-            $message,
-            $imagePath
-        ]);
+$stmt->execute([
+    $ownerId,
+    $customerId,
+    $homestayId,
+    $message,
+    $imagePath,
+    $imageData,
+    $imageMime
+]);
 
     } catch (PDOException $e) {
-
-        // Xóa ảnh nếu lưu database thất bại
-        if ($imagePath !== null && isset($destination) && is_file($destination)) {
-            unlink($destination);
-        }
-
         chatChuJson([
             'success' => false,
             'message' => 'Không thể lưu tin nhắn. Vui lòng thử lại.'
@@ -712,10 +671,12 @@ if (isRevoked) {
     content.textContent = msg.message || '';
 
     // Hiển thị ảnh nếu có
-    if (msg.image_path) {
+    if (msg.image_path || Number(msg.has_image) === 1) {
         const image = document.createElement('img');
 
-        image.src = '../' + msg.image_path;
+        image.src = Number(msg.has_image) === 1
+    ? '../chat-image.php?id=' + encodeURIComponent(msg.id)
+    : '../' + msg.image_path;
         image.className = 'chat-image';
         image.alt = 'Ảnh đính kèm';
         image.loading = 'lazy';
@@ -732,7 +693,7 @@ if (isRevoked) {
         const actions = document.createElement('div');
         actions.className = 'mt-2 d-flex gap-2 flex-wrap';
 
-        if (msg.image_path) {
+        if (msg.image_path || Number(msg.has_image) === 1) {
             const removeImageButton = document.createElement('button');
             removeImageButton.type = 'button';
             removeImageButton.className = 'btn btn-sm btn-outline-secondary';
