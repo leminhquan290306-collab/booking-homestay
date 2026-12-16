@@ -15,25 +15,53 @@ header('Cache-Control: no-store');
 require_once __DIR__ . '/inc/config.php';
 
 try {
-    $sql = "
-        SELECT COLUMN_NAME
-        FROM INFORMATION_SCHEMA.COLUMNS
-        WHERE TABLE_SCHEMA = DATABASE()
-          AND TABLE_NAME = 'homestays'
-          AND COLUMN_NAME IN ('image_data', 'image_mime')
-        ORDER BY COLUMN_NAME
-    ";
+    $checks = [
+        'homestays' => [
+            'image_data',
+            'image_mime'
+        ],
+        'room_images' => [
+            'image_data',
+            'image_mime',
+            'image_url'
+        ]
+    ];
 
-    $stmt = $conn->query($sql);
-    $columns = $stmt->fetchAll(PDO::FETCH_COLUMN);
+    foreach ($checks as $table => $expectedColumns) {
+        $sql = "
+            SELECT COLUMN_NAME, IS_NULLABLE
+            FROM INFORMATION_SCHEMA.COLUMNS
+            WHERE TABLE_SCHEMA = DATABASE()
+              AND TABLE_NAME = ?
+        ";
 
-    echo "KET QUA KIEM TRA HOMESTAYS\n";
+        $stmt = $conn->prepare($sql);
+        $stmt->execute([$table]);
+        $rows = $stmt->fetchAll(PDO::FETCH_ASSOC);
 
-    foreach (['image_data', 'image_mime'] as $column) {
-        echo $column . ': ' .
-            (in_array($column, $columns, true)
-                ? 'DA TON TAI'
-                : 'CHUA TON TAI') . "\n";
+        echo "\nKET QUA BANG $table\n";
+
+        foreach ($expectedColumns as $column) {
+            $found = null;
+
+            foreach ($rows as $row) {
+                if ($row['COLUMN_NAME'] === $column) {
+                    $found = $row;
+                    break;
+                }
+            }
+
+            if ($found === null) {
+                echo "$column: CHUA TON TAI\n";
+            } elseif ($column === 'image_url') {
+                echo "$column: " .
+                    ($found['IS_NULLABLE'] === 'YES'
+                        ? 'CHO PHEP NULL'
+                        : 'KHONG CHO PHEP NULL') . "\n";
+            } else {
+                echo "$column: DA TON TAI\n";
+            }
+        }
     }
 } catch (Throwable $e) {
     http_response_code(500);
